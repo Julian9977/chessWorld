@@ -2433,6 +2433,7 @@ window.cwNet={
  async pushMove(id,ply,mv){return runTransaction(db,async tx=>{const s=await tx.get(mdoc(id));if(!s.exists())return false;const m=s.data();if(m.over||(m.moves||[]).length!==ply)return false;tx.update(mdoc(id),{moves:[...m.moves,mv],updatedAt:Date.now()});return true;});},
  async finish(id,result){return runTransaction(db,async tx=>{const s=await tx.get(mdoc(id));if(!s.exists()||s.data().over)return false;tx.update(mdoc(id),{over:true,result,updatedAt:Date.now()});return true;});},
  async hb(id){await updateDoc(mdoc(id),{['hb.'+myUid()]:Date.now()});},
+ async setSet(id,item){await updateDoc(mdoc(id),{['sets.'+myUid()]:String(item||'')});},
  async getMatch(id){const s=await getDoc(mdoc(id));return s.exists()?s.data():null;},
  async drawOffer(id){await updateDoc(mdoc(id),{draw:{by:myUid(),status:'offered',at:Date.now()}});},
  async drawReply(id,ok){return runTransaction(db,async tx=>{const s=await tx.get(mdoc(id));if(!s.exists())return false;const m=s.data();if(m.over||!m.draw||m.draw.status!=='offered'||m.draw.by===myUid())return false;
@@ -4307,13 +4308,20 @@ function snap(){var a=api();return a?a.snapshot():{state:'none',crowns:null,owne
 function who(){var p=window.cwFirebaseGameProfile;return {key:(p&&(p.uid||p.username))||'gast',name:(p&&p.username)||''};}
 function isOwned(id){var s=snap();return !!(s.owned&&s.owned[id]);}
 
-var pcSig='';
+var pcSig='',pcPub='';
+function itemById(id,its){for(var i=0;i<its.length;i++)if(its[i].id===id)return its[i];return null;}
 function applyPieces(){try{var st=document.getElementById('cwPieceEquip');if(!st){st=document.createElement('style');st.id='cwPieceEquip';document.head.appendChild(st);}
- var id=equipId(),its=(window.cwShopItemsAPI&&window.cwShopItemsAPI.snapshot?window.cwShopItemsAPI.snapshot().items:[])||[],it=null;for(var i=0;i<its.length;i++)if(its[i].id===id)it=its[i];
- var S=(id&&isOwned(id))?setOf(it):null,m=(typeof mode!=='undefined')?mode:'',cols=[];
- if(S){if(m==='local')cols=['w','b'];else if((m==='ai'||m==='online')&&typeof me!=='undefined')cols=[me];}
- var sig=(S?id:'')+'|'+cols.join('');if(sig===pcSig)return;pcSig=sig;
- var css='';cols.forEach(function(c){['k','q','r','b','n','p'].forEach(function(t){css+='#gv .pc.'+c+'.t'+t+'{background-image:url("'+S[c][t]+'")!important;background-size:98%!important;filter:none!important}';});});
+ var id=equipId(),its=(window.cwShopItemsAPI&&window.cwShopItemsAPI.snapshot?window.cwShopItemsAPI.snapshot().items:[])||[],it=itemById(id,its);
+ var mine=(id&&isOwned(id))?setOf(it):null,m=(typeof mode!=='undefined')?mode:'',map={},oid='';
+ if(m==='local'||m==='ai'){if(mine){map.w=mine;map.b=mine;}}
+ else if(m==='online'&&typeof me!=='undefined'){var oi=window.cwOnInfo&&window.cwOnInfo();
+  if(mine)map[me]=mine;
+  if(oi&&oi.m){var ou=(oi.m.players||[]).filter(function(u){return u!==oi.uid;})[0];oid=(oi.m.sets&&oi.m.sets[ou])||'';var os=oid?setOf(itemById(oid,its)):null;if(os)map[me==='w'?'b':'w']=os;
+   var pk=oi.id+'|'+(id&&isOwned(id)?id:'');
+   if(pk!==pcPub&&window.cwNet&&window.cwNet.setSet&&(id&&isOwned(id)||pcPub)){pcPub=pk;window.cwNet.setSet(oi.id,(id&&isOwned(id))?id:'').catch(function(){setTimeout(function(){pcPub='';},10000);});}}}
+ var sig=JSON.stringify([m,typeof me!=='undefined'?me:'',map.w?'w'+(map.w===mine?id:oid):'',map.b?'b'+(map.b===mine?id:oid):'']);
+ if(sig===pcSig)return;pcSig=sig;
+ var css='';['w','b'].forEach(function(c){var S=map[c];if(!S)return;['k','q','r','b','n','p'].forEach(function(t){css+='#gv .pc.'+c+'.t'+t+'{background-image:url("'+S[c][t]+'")!important;background-size:98%!important;filter:none!important}';});});
  st.textContent=css;}catch(e){}}
 setInterval(applyPieces,600);
 function owned(){return isOwned(PK);}
